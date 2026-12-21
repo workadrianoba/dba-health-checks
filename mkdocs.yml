@@ -1,0 +1,94 @@
+site_name: DBA Health Checks
+site_description: "Reference pages for PostgreSQL and Oracle health checks: the exact SQL, how to read the result, caveats and monitoring thresholds."
+site_url: https://workadrianoba.github.io/dba-health-checks/
+repo_url: https://github.com/workadrianoba/dba-health-checks
+repo_name: workadrianoba/dba-health-checks
+edit_uri: ""
+copyright: MIT License
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: false
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+# BEGIN generated nav
+nav:
+  - Home: index.md
+  - PostgreSQL:
+      - Getting started: postgresql/getting-started.md
+      - All checks: postgresql/checks/index.md
+      - "Blocking sessions": postgresql/checks/blocking_sessions.md
+      - "Buffer cache hit ratio": postgresql/checks/cache_hit_ratio.md
+      - "Connections": postgresql/checks/connections.md
+      - "Database sizes": postgresql/checks/database_sizes.md
+      - "Dead tuples and vacuum": postgresql/checks/dead_tuples.md
+      - "Duplicate indexes": postgresql/checks/duplicate_indexes.md
+      - "Idle in transaction": postgresql/checks/idle_in_transaction.md
+      - "Key settings": postgresql/checks/key_settings.md
+      - "Largest tables": postgresql/checks/largest_tables.md
+      - "Long-running queries": postgresql/checks/long_running_queries.md
+      - "Replication": postgresql/checks/replication.md
+      - "Temporary files": postgresql/checks/temp_files.md
+      - "Top queries": postgresql/checks/top_queries.md
+      - "Transaction ID wraparound": postgresql/checks/xid_wraparound.md
+      - "Unused indexes": postgresql/checks/unused_indexes.md
+  - Oracle:
+      - Getting started: oracle/getting-started.md
+      - All checks: oracle/checks/index.md
+      - "Blocking sessions": oracle/checks/blocking_sessions.md
+      - "Fast Recovery Area": oracle/checks/fra_usage.md
+      - "Invalid objects": oracle/checks/invalid_objects.md
+      - "Long operations in progress": oracle/checks/long_operations.md
+      - "Long-running active sessions": oracle/checks/long_running_sql.md
+      - "Redo log switches per hour": oracle/checks/redo_switches.md
+      - "Session summary": oracle/checks/session_summary.md
+      - "Stale optimizer statistics": oracle/checks/stale_statistics.md
+      - "Tablespace usage": oracle/checks/tablespace_usage.md
+      - "Temp usage by session": oracle/checks/temp_usage.md
+      - "Top SQL by CPU": oracle/checks/top_sql_cpu.md
+      - "Top wait events (ASH)": oracle/checks/ash_top_waits.md
+  - MySQL (coming soon): mysql.md
+  - Monitoring: monitoring.md
+  - Privileges: privileges.md
+  - About: about.md
+# END generated nav
