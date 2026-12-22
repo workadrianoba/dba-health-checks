@@ -1,11 +1,11 @@
 ---
-title: Least-privilege monitoring users for PostgreSQL (pg_monitor) and Oracle (SELECT_CATALOG_ROLE)
-description: Create a read-only monitoring role for PostgreSQL with pg_monitor and a low-privilege Oracle user with SELECT_CATALOG_ROLE, and what each one can and cannot see.
+title: Least-privilege monitoring users for PostgreSQL, Oracle and MySQL
+description: Create a read-only monitoring role for PostgreSQL with pg_monitor, an Oracle user with SELECT_CATALOG_ROLE and a MySQL account with PROCESS, and what each one can and cannot see.
 ---
 
 # Privileges
 
-Neither tool needs a superuser or DBA account. Use a dedicated monitoring login so the checks run with the least privileges and show up clearly in session lists.
+None of the tools needs a superuser or DBA account. Use a dedicated monitoring login so the checks run with the least privileges and show up clearly in session lists.
 
 ## PostgreSQL: `pg_monitor`
 
@@ -41,7 +41,25 @@ A check that hits a missing privilege fails with an Oracle error (for example `O
 
 `--sysdba` exists for cases where you have no other account, but a dedicated low-privilege user is the better choice for scheduled runs and monitoring.
 
+## MySQL: `PROCESS`, `REFERENCES` and two schemas
+
+```sql
+CREATE USER 'myhc_monitor'@'%' IDENTIFIED BY 'change_me' WITH MAX_USER_CONNECTIONS 3;
+GRANT PROCESS, REFERENCES ON *.* TO 'myhc_monitor'@'%';
+GRANT SELECT ON performance_schema.* TO 'myhc_monitor'@'%';
+GRANT SELECT ON sys.* TO 'myhc_monitor'@'%';
+```
+
+The same script is [`monitoring_user.sql`](https://github.com/workadrianoba/mysql-health-check/blob/main/monitoring_user.sql) in the repository.
+
+- `PROCESS` shows the connections of other accounts and the InnoDB transactions. Without it `long_running_queries` sees only its own connection and gives no error, while `idle_in_transaction` and `lock_waits` fail.
+- `SELECT` on `performance_schema` and `sys` covers status, variables, locks, replication, digests and the index views.
+- `REFERENCES` makes tables and columns visible in `information_schema` without giving read access to the rows. Grant it per schema (`ON app.*`) to limit what is checked.
+
+The account cannot read application rows and cannot end the sessions of other accounts, which needs `CONNECTION_ADMIN`. Statement samples in `performance_schema` can contain literal values, so treat the account as sensitive.
+
 ## Storing the password
 
 - PostgreSQL: use `~/.pgpass` (mode `0600`) of the operating system user that runs `pghc`, or `PGPASSWORD`. Avoid putting the password in the DSN on the command line, where other local users can see it in the process list.
 - Oracle: `odt run` reads `ODT_PASSWORD` or prompts. `odt check` never prompts, so set `ODT_PASSWORD` in the monitoring system (a Nagios resource macro, an Icinga 2 `env`, a file readable only by the Zabbix user).
+- MySQL: set `MYHC_PASSWORD` the same way. `myhc` never prompts. Avoid the password in the DSN on the command line.

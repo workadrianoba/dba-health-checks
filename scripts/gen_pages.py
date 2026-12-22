@@ -1,4 +1,4 @@
-"""Generate the check pages from the .sql files of pg-health-check and oracle-dba-toolkit.
+"""Generate the check pages from the .sql files of the three tools.
 
 Each page is built from three sources:
   - the .sql file of the tool (header comments + query, copied verbatim);
@@ -6,10 +6,10 @@ Each page is built from three sources:
   - a hand-written note in scripts/notes/<engine>/<check>.md (front matter + prose sections).
 
 Usage:
-    python scripts/gen_pages.py [--pg-repo PATH] [--oracle-repo PATH]
+    python scripts/gen_pages.py [--pg-repo PATH] [--oracle-repo PATH] [--mysql-repo PATH]
 
-The tool repositories default to sibling folders of this repository (../pg-health-check and
-../oracle-dba-toolkit). The script also rewrites the nav block of mkdocs.yml between the
+The tool repositories default to sibling folders of this repository (../pg-health-check,
+../oracle-dba-toolkit and ../mysql-health-check). The script also rewrites the nav block of mkdocs.yml between the
 "# BEGIN generated nav" and "# END generated nav" markers.
 """
 
@@ -36,13 +36,26 @@ PG_RULE_VALUE = {
     "duplicate_indexes": "number of duplicate index groups",
     "cache_hit_ratio": "lowest `hit_pct` across databases",
 }
+MY_RULE_VALUE = {
+    "connections": "`threads_connected` as a percentage of `max_connections`",
+    "threads_running": "`threads_running`, including the tool's own connection",
+    "long_running_queries": "longest `running_for` of a client command, in seconds",
+    "idle_in_transaction": "longest `idle_for` of a connection with an open transaction, in seconds",
+    "lock_waits": "longest `waiting_for` of a row lock wait, in seconds",
+    "replication": "highest `lag_seconds` over the channels, in seconds (not a replica = OK)",
+    "replication_stopped": "number of channels whose receiver or applier is not `ON`",
+    "auto_increment_exhaustion": "highest `used_pct` of an `AUTO_INCREMENT` column",
+    "tables_without_primary_key": "number of tables without a primary key",
+    "redundant_indexes": "number of rows returned (pairs of redundant and dominant index)",
+    "buffer_pool_hit_ratio": "`hit_pct` since server start",
+}
 
 
 @dataclass
 class Engine:
     key: str          # folder name under docs/ and scripts/notes/
-    label: str        # PostgreSQL / Oracle
-    tool: str         # pghc / odt
+    label: str        # PostgreSQL / Oracle / MySQL
+    tool: str         # pghc / odt / myhc
     repo_name: str
     package: str
     meta_extra: str   # header key that marks optional requirements (requires / pack)
@@ -50,6 +63,7 @@ class Engine:
 
 PG = Engine("postgresql", "PostgreSQL", "pghc", "pg-health-check", "pg_health_check", "requires")
 ORA = Engine("oracle", "Oracle", "odt", "oracle-dba-toolkit", "oracle_dba_toolkit", "pack")
+MY = Engine("mysql", "MySQL", "myhc", "mysql-health-check", "mysql_health_check", "requires")
 
 
 def parse_sql(text: str) -> tuple[dict, str]:
@@ -98,6 +112,13 @@ def yaml_str(value: str) -> str:
 
 
 def check_mode_section(engine: Engine, name: str, rules) -> str:
+    """Section for the rule named after the check, then one per extra rule on the same rows."""
+    extra = [r for r, rule in rules.items() if r != name and getattr(rule, "check", "") == name]
+    return "\n\n".join([rule_section(engine, name, rules),
+                        *(rule_section(engine, r, rules, extra=True) for r in extra)])
+
+
+def rule_section(engine: Engine, name: str, rules, extra: bool = False) -> str:
     tool = engine.tool
     if name not in rules:
         return (f"## Check mode\n\n"
@@ -105,18 +126,19 @@ def check_mode_section(engine: Engine, name: str, rules) -> str:
                 f"changes the exit code of `{tool} check`. In `{tool} run` it only adds rows to "
                 f"the report.")
     rule = rules[name]
-    if engine is PG:
+    if engine is not ORA:
         warn, crit = rule.default.warn, rule.default.crit
         unit = rule.unit
-        value = PG_RULE_VALUE[name]
+        value = (PG_RULE_VALUE if engine is PG else MY_RULE_VALUE)[name]
         lower = rule.lower_is_worse
     else:
         warn, crit, unit, value, lower = rule.warn, rule.crit, rule.unit, rule.description, False
     op = "<=" if lower else ">="
     lines = [
-        "## Check mode",
+        f"### Second rule: `{name}`" if extra else "## Check mode",
         "",
-        f"`{tool} check` evaluates this check as a monitoring rule.",
+        f"`{tool} check` also evaluates the rule `{name}` on the same rows." if extra
+        else f"`{tool} check` evaluates this check as a monitoring rule.",
         "",
         "| | |",
         "|---|---|",
@@ -130,6 +152,8 @@ def check_mode_section(engine: Engine, name: str, rules) -> str:
     ]
     if lower:
         lines += ["Lower is worse for this rule, so the comparison is inverted.", ""]
+    if extra:
+        return "\n".join(lines + [f"Skip it with `{tool} check --exclude {name}`."])
     if crit is not None:
         examples = [f"{tool} check --threshold {name}={fmt(warn)}:{fmt(crit)}   # NAME=WARN:CRIT",
                     f"{tool} check --threshold {name}={fmt(warn)}   # NAME=WARN alone turns "
@@ -146,7 +170,8 @@ def check_mode_section(engine: Engine, name: str, rules) -> str:
         f"{tool} check --exclude {name}",
         "```",
         "",
-        "Exit codes: `0` OK, `1` WARNING, `2` CRITICAL, `3` UNKNOWN (the query failed, for "
+        "Exit codes: `0` OK, `1` WARNING, `2` CRITICAL, `3` UNKNOWN (the query failed"
+        + (" or was skipped" if engine is MY else "") + ", for "
         "example on a missing privilege, and nothing else is WARNING or CRITICAL). See "
         "[Monitoring](../../monitoring.md) for Nagios, Icinga, Zabbix and GitHub Actions setups.",
     ]
@@ -174,6 +199,27 @@ def run_section(engine: Engine, name: str, meta: dict) -> str:
                           "installed in the database you connect to."]
         lines += ["", "To run the query by hand in `psql`, copy it from above and add a "
                       "semicolon."]
+    elif engine is MY:
+        lines = [
+            "## Run it",
+            "",
+            "```bash",
+            "pip install mysql-health-check",
+            "export MYHC_PASSWORD='...'",
+            f"myhc run {name} -d mysql://myhc_monitor@dbhost:3306/",
+            f"myhc run {name} -d mysql://myhc_monitor@dbhost:3306/ --format json",
+            "```",
+            "",
+            "Without `-d`, the connection comes from `MYHC_DSN`. `myhc run` exits with `1` when a "
+            "check fails and `2` when the connection fails.",
+        ]
+        if extra:
+            need = {"performance_schema": "`performance_schema` is off",
+                    "sys": "the `sys` schema is not available"}
+            lines += ["", "`myhc run` skips the check, without counting it as a failure, when "
+                      + " or ".join(need[x.strip()] for x in extra.split(",")) + "."]
+        lines += ["", "To run the query by hand in the `mysql` client, copy it from above and add "
+                      "a semicolon."]
     else:
         lines = [
             "## Run it",
@@ -307,7 +353,7 @@ def generate(engine: Engine, repo: Path) -> list[tuple[str, str]]:
     return sorted(nav, key=lambda item: item[0].lower())
 
 
-def write_nav(pg_nav, ora_nav) -> None:
+def write_nav(pg_nav, ora_nav, my_nav) -> None:
     def block(label, key, items):
         out = [f"  - {label}:",
                f"      - Getting started: {key}/getting-started.md",
@@ -318,8 +364,8 @@ def write_nav(pg_nav, ora_nav) -> None:
     lines = ["nav:", "  - Home: index.md"]
     lines += block("PostgreSQL", "postgresql", pg_nav)
     lines += block("Oracle", "oracle", ora_nav)
-    lines += ["  - MySQL (coming soon): mysql.md",
-              "  - Monitoring: monitoring.md",
+    lines += block("MySQL", "mysql", my_nav)
+    lines += ["  - Monitoring: monitoring.md",
               "  - Privileges: privileges.md",
               "  - About: about.md"]
     text = MKDOCS.read_text(encoding="utf-8")
@@ -334,10 +380,12 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--pg-repo", type=Path, default=ROOT.parent / "pg-health-check")
     p.add_argument("--oracle-repo", type=Path, default=ROOT.parent / "oracle-dba-toolkit")
+    p.add_argument("--mysql-repo", type=Path, default=ROOT.parent / "mysql-health-check")
     args = p.parse_args()
     pg_nav = generate(PG, args.pg_repo)
     ora_nav = generate(ORA, args.oracle_repo)
-    write_nav(pg_nav, ora_nav)
+    my_nav = generate(MY, args.mysql_repo)
+    write_nav(pg_nav, ora_nav, my_nav)
 
 
 if __name__ == "__main__":

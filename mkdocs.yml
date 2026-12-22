@@ -1,5 +1,5 @@
 site_name: DBA Health Checks
-site_description: "Reference pages for PostgreSQL and Oracle health checks: the exact SQL, how to read the result, caveats and monitoring thresholds."
+site_description: "Reference pages for PostgreSQL, Oracle and MySQL health checks: the exact SQL, how to read the result, caveats and monitoring thresholds."
 site_url: https://workadrianoba.github.io/dba-health-checks/
 repo_url: https://github.com/workadrianoba/dba-health-checks
 repo_name: workadrianoba/dba-health-checks
@@ -87,7 +87,26 @@ nav:
       - "Temp usage by session": oracle/checks/temp_usage.md
       - "Top SQL by CPU": oracle/checks/top_sql_cpu.md
       - "Top wait events (ASH)": oracle/checks/ash_top_waits.md
-  - MySQL (coming soon): mysql.md
+  - MySQL:
+      - Getting started: mysql/getting-started.md
+      - All checks: mysql/checks/index.md
+      - "AUTO_INCREMENT exhaustion": mysql/checks/auto_increment_exhaustion.md
+      - "Buffer pool hit ratio": mysql/checks/buffer_pool_hit_ratio.md
+      - "Buffer pool usage": mysql/checks/buffer_pool_usage.md
+      - "Connections": mysql/checks/connections.md
+      - "Idle in transaction": mysql/checks/idle_in_transaction.md
+      - "Key settings": mysql/checks/key_settings.md
+      - "Largest tables": mysql/checks/largest_tables.md
+      - "Lock waits": mysql/checks/lock_waits.md
+      - "Long-running queries": mysql/checks/long_running_queries.md
+      - "Redundant indexes": mysql/checks/redundant_indexes.md
+      - "Replication": mysql/checks/replication.md
+      - "Schema sizes": mysql/checks/schema_sizes.md
+      - "Tables without primary key": mysql/checks/tables_without_primary_key.md
+      - "Temporary tables on disk": mysql/checks/tmp_disk_tables.md
+      - "Threads running": mysql/checks/threads_running.md
+      - "Top queries": mysql/checks/top_queries.md
+      - "Unused indexes": mysql/checks/unused_indexes.md
   - Monitoring: monitoring.md
   - Privileges: privileges.md
   - About: about.md

@@ -1,11 +1,11 @@
 ---
-title: PostgreSQL and Oracle monitoring with Nagios, Icinga, Zabbix and GitHub Actions
-description: Use pghc check and odt check as Nagios-compatible plugins: default thresholds, perfdata, exit codes 0-3, Nagios/Icinga/Zabbix configuration and the PostgreSQL health check GitHub Action.
+title: PostgreSQL, Oracle and MySQL monitoring with Nagios, Icinga, Zabbix and GitHub Actions
+description: Use pghc check, odt check and myhc check as Nagios-compatible plugins: default thresholds, perfdata, exit codes 0-3, Nagios/Icinga/Zabbix configuration and the GitHub Actions for PostgreSQL and Oracle.
 ---
 
-# Monitoring with `pghc check` and `odt check`
+# Monitoring with `pghc check`, `odt check` and `myhc check`
 
-Both tools have a `check` command that runs a fixed set of checks, compares each with a WARNING and a CRITICAL threshold and prints the result in the Nagios plugin format: one status line with perfdata, then one line per problem naming the object (database, session, table, tablespace) so the person on call knows where to look. Query text is never printed in `pghc check` output.
+The tools have a `check` command that runs a fixed set of checks, compares each with a WARNING and a CRITICAL threshold and prints the result in the Nagios plugin format: one status line with perfdata, then one line per problem naming the object (database, session, table, tablespace) so the person on call knows where to look. Query text is never printed in `pghc check` or `myhc check` output.
 
 ## Exit codes
 
@@ -16,9 +16,9 @@ Both tools have a `check` command that runs a fixed set of checks, compares each
 | 2 | CRITICAL | at least one CRITICAL |
 | 3 | UNKNOWN | a check failed (privilege, timeout) and nothing is WARNING or CRITICAL; connection failure; bad arguments or an unknown name in `--threshold`/`--exclude` |
 
-A value at or above WARN is a warning, at or above CRIT is critical. The one exception is PostgreSQL `cache_hit_ratio`, where lower is worse: WARNING at or below 90%, CRITICAL at or below 80%.
+A value at or above WARN is a warning, at or above CRIT is critical. The exceptions are PostgreSQL `cache_hit_ratio` (WARNING at or below 90%, CRITICAL at or below 80%) and MySQL `buffer_pool_hit_ratio` (at or below 99% and 95%), where lower is worse.
 
-## Options (both tools)
+## Options (all tools)
 
 - `--threshold NAME=WARN:CRIT` overrides a default. `--threshold NAME=WARN` alone turns CRITICAL off for that rule. Repeatable.
 - `--exclude NAME` skips a rule. Repeatable.
@@ -78,6 +78,36 @@ WARNING invalid_objects: 7 invalid objects: APP 5, REPORTS 2
 
 The other Oracle checks, including `ash_top_waits`, are report-only and are not evaluated.
 
+## MySQL rules
+
+`myhc check` never prompts: without `MYHC_PASSWORD` or a password in the DSN it returns UNKNOWN. A check that is skipped because `performance_schema` or `sys` is not available also counts as UNKNOWN.
+
+```bash
+export MYHC_PASSWORD=...
+myhc check -d mysql://myhc_monitor@dbhost:3306/
+myhc check --threshold lock_waits=15:40 --threshold redundant_indexes=5 --exclude replication
+```
+
+```text
+MYHC CRITICAL - 1 critical, 1 warning | connections=12.6%;80;90 threads_running=3;50;100 long_running_queries=0s;300;1800 idle_in_transaction=2412s;300;1800 lock_waits=0s;60;300 replication=0s;60;300 replication_stopped=0;1;1 auto_increment_exhaustion=41.2%;75;90 tables_without_primary_key=1;1 redundant_indexes=0;1 buffer_pool_hit_ratio=99.87%;99;95
+CRITICAL idle_in_transaction: connection 48211 (db app, user app_rw) = 2412s
+WARNING tables_without_primary_key: table app.audit_log
+```
+
+| Rule | Value (worst one found) | WARN | CRIT |
+|---|---|---|---|
+| [`connections`](mysql/checks/connections.md) | `Threads_connected` as % of `max_connections` | 80% | 90% |
+| [`threads_running`](mysql/checks/threads_running.md) | `Threads_running` | 50 | 100 |
+| [`long_running_queries`](mysql/checks/long_running_queries.md) | longest client command, seconds | 300s | 1800s |
+| [`idle_in_transaction`](mysql/checks/idle_in_transaction.md) | longest idle connection with an open transaction, seconds | 300s | 1800s |
+| [`lock_waits`](mysql/checks/lock_waits.md) | longest row lock wait, seconds. Lower it: the default `innodb_lock_wait_timeout` is 50 s | 60s | 300s |
+| [`replication`](mysql/checks/replication.md) | highest applier lag, seconds (not a replica = OK) | 60s | 300s |
+| [`replication_stopped`](mysql/checks/replication.md) | channels with the receiver or the applier not `ON` | 1 | 1 |
+| [`auto_increment_exhaustion`](mysql/checks/auto_increment_exhaustion.md) | highest % of the column type used | 75% | 90% |
+| [`tables_without_primary_key`](mysql/checks/tables_without_primary_key.md) | number of tables | 1 | - |
+| [`redundant_indexes`](mysql/checks/redundant_indexes.md) | number of redundant/dominant index pairs | 1 | - |
+| [`buffer_pool_hit_ratio`](mysql/checks/buffer_pool_hit_ratio.md) | buffer pool hit % (lower is worse) | 99% | 95% |
+
 ## Nagios and Icinga 1.x
 
 PostgreSQL, with the password in `~/.pgpass` of the nagios user:
@@ -110,6 +140,15 @@ define service {
     service_description  Oracle health
     check_command        check_oracle_odt!dbhost:1521/ORCLPDB1!--threshold tablespace_usage=90:97
     check_interval       5
+}
+```
+
+MySQL, with the password in a resource macro:
+
+```text
+define command {
+    command_name    check_myhc
+    command_line    /usr/bin/env MYHC_PASSWORD='$USER10$' /usr/local/bin/myhc check -d "mysql://myhc_monitor@$HOSTADDRESS$:3306/" $ARG1$
 }
 ```
 
@@ -146,9 +185,18 @@ Oracle, with the password in a file readable only by the `zabbix` user:
 UserParameter=odt.check[*],ODT_PASSWORD="$(cat /etc/zabbix/odt.pw)" /opt/odt/bin/odt check --dsn "$1" --user odt_monitor
 ```
 
-Create an item `odt.check[dbhost:1521/ORCLPDB1]` of type text and a trigger on the status, for example `find(/dbhost/odt.check[dbhost:1521/ORCLPDB1],,"like","ODT CRITICAL")=1`. Dependent items with a regular-expression preprocessing step can extract single perfdata values such as `tablespace_usage=([0-9.]+)` for graphs.
+MySQL:
 
-Set the agent `Timeout` longer than the slowest check. For `pghc`, the default `--statement-timeout` is 30 s per check.
+```text
+# returns 0/1/2/3
+UserParameter=myhc.state[*],MYHC_PASSWORD="$(cat /etc/zabbix/myhc.pw)" myhc check -d "mysql://myhc_monitor@$1:3306/" >/dev/null; echo $?
+# first line (status + perfdata) as text
+UserParameter=myhc.status[*],MYHC_PASSWORD="$(cat /etc/zabbix/myhc.pw)" myhc check -d "mysql://myhc_monitor@$1:3306/" | head -n 1
+```
+
+For Oracle, create an item `odt.check[dbhost:1521/ORCLPDB1]` of type text and a trigger on the status, for example `find(/dbhost/odt.check[dbhost:1521/ORCLPDB1],,"like","ODT CRITICAL")=1`. Dependent items with a regular-expression preprocessing step can extract single perfdata values such as `tablespace_usage=([0-9.]+)` for graphs.
+
+Set the agent `Timeout` longer than the slowest check. For `pghc` and `myhc`, the default `--statement-timeout` is 30 s per check.
 
 ## GitHub Actions (PostgreSQL)
 
@@ -189,3 +237,18 @@ jobs:
 Outputs: `state` (`OK`, `WARNING`, `CRITICAL` or `UNKNOWN`), `exit-code` (`0` to `3`) and `report-path`. The job summary shows the result. A connection failure is UNKNOWN and fails the job with both `fail-on: warning` and `fail-on: critical`.
 
 The runner must reach the database. For a database in a private network, use a self-hosted runner inside that network instead of opening the database to GitHub-hosted runners.
+
+## GitHub Actions (Oracle)
+
+The [Oracle Database health check](https://github.com/marketplace/actions/oracle-database-health-check) action does the same with `odt check`:
+
+```yaml
+      - uses: workadrianoba/oracle-health-check-action@v1
+        with:
+          dsn: dbhost:1521/ORCLPDB1
+          user: odt_monitor
+          password: ${{ secrets.ODT_PASSWORD }}
+          fail-on: critical
+```
+
+It has the same `thresholds`, `exclude`, `fail-on`, `report`, `version` and `python-version` inputs and the same outputs. The report artifact is `oracle-health-report`.
