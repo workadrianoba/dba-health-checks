@@ -85,11 +85,11 @@ The other Oracle checks, including `ash_top_waits`, are report-only and are not 
 ```bash
 export MYHC_PASSWORD=...
 myhc check -d mysql://myhc_monitor@dbhost:3306/
-myhc check --threshold lock_waits=15:40 --threshold redundant_indexes=5 --exclude replication
+myhc check --threshold lock_waits=5:20 --threshold redundant_indexes=5 --exclude replication
 ```
 
 ```text
-MYHC CRITICAL - 1 critical, 1 warning | connections=12.6%;80;90 threads_running=3;50;100 long_running_queries=0s;300;1800 idle_in_transaction=2412s;300;1800 lock_waits=0s;60;300 replication=0s;60;300 replication_stopped=0;1;1 auto_increment_exhaustion=41.2%;75;90 tables_without_primary_key=1;1 redundant_indexes=0;1 buffer_pool_hit_ratio=99.87%;99;95
+MYHC CRITICAL - 1 critical, 1 warning | connections=12.6%;80;90 threads_running=3;50;100 long_running_queries=0s;300;1800 idle_in_transaction=2412s;300;1800 lock_waits=0s;15;40 replication=0s;60;300 replication_stopped=0;1;1 auto_increment_exhaustion=41.2%;75;90 tables_without_primary_key=1;1 redundant_indexes=0;1 buffer_pool_hit_ratio=99.87%;99;95
 CRITICAL idle_in_transaction: connection 48211 (db app, user app_rw) = 2412s
 WARNING tables_without_primary_key: table app.audit_log
 ```
@@ -100,7 +100,7 @@ WARNING tables_without_primary_key: table app.audit_log
 | [`threads_running`](mysql/checks/threads_running.md) | `Threads_running` | 50 | 100 |
 | [`long_running_queries`](mysql/checks/long_running_queries.md) | longest client command, seconds | 300s | 1800s |
 | [`idle_in_transaction`](mysql/checks/idle_in_transaction.md) | longest idle connection with an open transaction, seconds | 300s | 1800s |
-| [`lock_waits`](mysql/checks/lock_waits.md) | longest row lock wait, seconds. Lower it: the default `innodb_lock_wait_timeout` is 50 s | 60s | 300s |
+| [`lock_waits`](mysql/checks/lock_waits.md) | longest row lock wait, seconds (below the default `innodb_lock_wait_timeout`, 50 s) | 15s | 40s |
 | [`replication`](mysql/checks/replication.md) | highest applier lag, seconds (not a replica = OK) | 60s | 300s |
 | [`replication_stopped`](mysql/checks/replication.md) | channels with the receiver or the applier not `ON` | 1 | 1 |
 | [`auto_increment_exhaustion`](mysql/checks/auto_increment_exhaustion.md) | highest % of the column type used | 75% | 90% |

@@ -1,7 +1,7 @@
 ---
 title: MySQL lock waits: which connection is blocking the others
 nav: Lock waits
-description: Find who blocks whom on InnoDB row locks in MySQL 8 with performance_schema.data_lock_waits, and why a 60-second alert may never fire with the default innodb_lock_wait_timeout.
+description: Find who blocks whom on InnoDB row locks in MySQL 8 with performance_schema.data_lock_waits, and why an alert above innodb_lock_wait_timeout (50 s by default) never fires.
 ---
 ## What it measures
 
@@ -16,7 +16,7 @@ Transactions waiting for an InnoDB row lock, the table and index involved, and t
 
 ## Caveats and false positives
 
-- **The default threshold may never be reached.** `innodb_lock_wait_timeout` is 50 seconds by default: a statement that waits longer for one row lock fails with error 1205. With that setting, a wait does not reach the 60-second WARNING. Use a lower threshold, for example `--threshold lock_waits=15:40`.
+- **Keep the thresholds below `innodb_lock_wait_timeout`.** It is 50 seconds by default: a statement that waits longer for one row lock fails with error 1205, so an alert set above that is almost never reached. The defaults, 15 and 40 seconds, fit the default timeout. Version 0.1.0 used 60 and 300; upgrade or pass `--threshold lock_waits=15:40`.
 - One row per lock conflict: a waiter blocked by several transactions appears several times.
 - Metadata lock waits are not listed. An `ALTER TABLE` stuck behind an open transaction shows `Waiting for table metadata lock` in [long-running queries](long_running_queries.md).
 - Deadlocks do not stay here. InnoDB detects them and rolls one transaction back. The last one is in `SHOW ENGINE INNODB STATUS`.
